@@ -1,21 +1,21 @@
-*! version 2.0.0  11dec2026  I I Bolotov
+*! version 2.0.2  13dec2026  I I Bolotov
 program define xtmipolateu, rclass sortpreserve
 	version 16.0
 	/*
-		Inter- and extrapolates the missing values of one or more variables
-		in every panel of a panel or multidimensional dataset, or in a single
-		time series, with mipolate (Cox, SSC), the sister program of
-		xtarimau, xtetsu and xtrevu. The values are replaced in place or
+		xtmipolateu interpolates and extrapolates missing values in each
+		panel or in a single time series. It uses mipolate (Cox, SSC),
+		except for pchip and idw, which it computes directly in Mata.
+		The values are replaced in place or
 		saved under a prefix, the filled values can be marked, the numbers
 		of missing and filled values are returned for every panel, and the
 		descriptive statistics of the original and the completed series can
 		be exported and written, with graphs, to a report document made with
 		putdocx or putpdf.
 		The Python, R and Julia versions are the packages pypanelmipolate,
-		rpanelmipolate and PanelMipolate.jl.
+		rpanelmipolate and PanelMipolate.jl, all version 2.0.2.
 
 		Author: Ilya Bolotov, MBA, Ph.D.
-		Date: 11 December 2026
+		Date: 13 December 2026
 	*/
 	tempname summ miss fill row
 	tempfile stats

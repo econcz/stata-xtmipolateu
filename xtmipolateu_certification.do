@@ -1,15 +1,22 @@
-* TEST BATTERY for xtmipolateu 2.0.0: run from a folder with an empty
-* profile.do; global XTM = folder of the ado-file under test (optional)
+* CERTIFICATION FILE for xtmipolateu 2.0.2
+* Run in an empty folder with an empty profile.do. Optionally, set the
+* global XTM to the directory containing the ado-file under test.
 version 16.0
 clear all
 set more off
 if "$XTM" != "" adopath ++ "$XTM"
+which xtmipolateu
+which mipolate
+
 cap program drop chk
 program define chk
 	args name cond
 	cap assert `cond'
-	di as txt "T|`name'|" cond(_rc, "FAIL", "ok")
+	local rc = _rc
+	di as txt "T|`name'|" cond(`rc', "FAIL", "ok")
+	if `rc' exit `rc'
 end
+
 tempfile base
 sysuse xtline1, clear
 replace calories = . if ! mod(_n, 5) | ! mod(_n, 14)
@@ -21,8 +28,9 @@ foreach m in "" spline pchip "nearest" "forward" "spline epolate" {
 	qui mipolate calories day, by(person) gen(ref) `m'
 	replace ref = calories if ! mi(calories)
 	xtmipolateu calories, i(person) t(day) `m'
-	chk ref_`=subinstr("`m'", " ", "_", .)' "calories == float(ref) | (mi(calories) & mi(ref))"
-	chk method_`=subinstr("`m'", " ", "_", .)' `"r(method) == cond("`m'" == "", "linear", "`m'")"'
+	local key = subinstr("`m'", " ", "_", .)
+	chk ref_`key' "calories == float(ref) | (mi(calories) & mi(ref))"
+	chk method_`key' `"r(method) == cond("`m'" == "", "linear", "`m'")"'
 }
 * 2. counts per panel and in total
 use `base', clear
@@ -122,7 +130,8 @@ cap xtmipolateu person, i(person) t(day)
 chk v_in_i "_rc == 198"
 * 11. export(): statistics of the original and the completed series
 use `base', clear
-xtmipolateu calories kcal, i(person) t(day) export(delimited using "xtm_stats.csv", replace)
+xtmipolateu calories kcal, i(person) t(day) ///
+	export(delimited using "xtm_stats.csv", replace)
 preserve
 import delimited using "xtm_stats.csv", clear
 chk exp_rows `"_N == 6 & variable[1] == "calories" & variable[4] == "kcal""'
@@ -134,7 +143,7 @@ xtmipolateu calories kcal, i(person) t(day) put(docx) sa("xtm.docx", replace)
 chk docx `"fileexists("xtm.docx")"'
 putpdf clear
 putpdf begin
-xtmipolateu calories, i(person) t(day) put(pdf) pbreak title("My report") 
+xtmipolateu calories, i(person) t(day) put(pdf) pbreak title("My report")
 putpdf save "xtm.pdf", replace
 chk pdf `"fileexists("xtm.pdf")"'
 * 13. the data stay sorted as before
@@ -167,4 +176,23 @@ g pp = cond(_n == 1, 99, person)
 replace calories = 5 in 1
 cap xtmipolateu calories, i(pp) t(day) idw
 chk idw_one_day "_rc == 0"
+
+* 15. Equal clock distances, an empty panel and a missing time
+clear
+input byte id byte hour byte y
+1 0 10
+1 3  .
+1 6 30
+2 3  .
+1 .  .
+end
+generate double t = tc(29mar2020 00:30:00) + hour * 3600000
+format t %tc
+xtmipolateu y, i(id) t(t) nearest generate(c_) flag(f_)
+chk midpoint "c_y[2] == 20 & f_y[2] == 1"
+chk empty_nearest "missing(c_y[4]) & f_y[4] == 0"
+chk missing_time "missing(c_y[5]) & missing(f_y[5])"
+xtmipolateu y, i(id) t(t) nearest ties(after) generate(a_)
+chk later "a_y[2] == 30"
+
 di as txt "T|DONE"

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.0  11dec2026}{...}
+{* *! version 2.0.2  13dec2026}{...}
 {vieweralsosee "mipolate" "help mipolate"}{...}
 {vieweralsosee "[D] ipolate" "help ipolate"}{...}
 {vieweralsosee "" "--"}{...}
@@ -9,9 +9,11 @@
 {vieweralsosee "summarizeby" "help summarizeby"}{...}
 {viewerjumpto "Syntax" "xtmipolateu##syntax"}{...}
 {viewerjumpto "Description" "xtmipolateu##description"}{...}
+{viewerjumpto "Quick start" "xtmipolateu##quick"}{...}
 {viewerjumpto "Options" "xtmipolateu##options"}{...}
 {viewerjumpto "Methods" "xtmipolateu##methods"}{...}
 {viewerjumpto "Remarks" "xtmipolateu##remarks"}{...}
+{viewerjumpto "Other languages" "xtmipolateu##ports"}{...}
 {viewerjumpto "Examples" "xtmipolateu##examples"}{...}
 {viewerjumpto "Stored results" "xtmipolateu##results"}{...}
 {viewerjumpto "Warnings and troubleshooting" "xtmipolateu##warnings"}{...}
@@ -22,15 +24,24 @@
 {title:Title}
 
 {phang}
-{cmd:xtmipolateu} {hline 2} Inter- and extrapolation of the missing values
-in every panel of a panel or multidimensional dataset, or in a time series,
-with {helpb mipolate}, and a report document with graphs and tables
+{cmd:xtmipolateu} {hline 2} Interpolate and extrapolate missing values in
+time series and multidimensional panels and report the results
 
 {title:Requirements}
 
 {phang}
 Stata 16 or later and {helpb mipolate} by Nicholas J. Cox
 ({net search mipolate:SSC}). No other packages are needed.
+
+{pstd}
+To install version 2.0.2 from the command line in a conda environment, use
+{cmd:conda install -c ilyabolotov stata-xtmipolateu=2.0.2}. Start Stata
+from the activated environment and enter
+
+        {cmd:. local p : environment CONDA_PREFIX}
+        {cmd:. adopath ++ "`p'/share/stata/ado"}
+        {cmd:. which xtmipolateu}
+        {cmd:. which mipolate}
 
 {marker syntax}{...}
 {title:Syntax}
@@ -53,7 +64,7 @@ variable of {helpb tsset} when {opt t()} is omitted{p_end}
 {syntab:Interpolation}
 {synopt :{it:mipolate_options}}the method and options of {helpb mipolate}:
 {opt l:inear} (default), {opt c:ubic}, {opt s:pline}, {opt p:chip},
-{opt i:dw}[{cmd:(}{it:#}{cmd:)}], {opt f:orward}, {opt b:ackward},
+{opt idw}, {opt idw2(#)}, {opt f:orward}, {opt b:ackward},
 {opt n:earest} [{opt ties()}], {opt g:roupwise} and {opt e:polate}{p_end}
 {synopt :{opt gen:erate(prefix)}}save the completed series as
 {it:prefix}{it:varname}; default: replace the missing values in place{p_end}
@@ -110,6 +121,31 @@ filled values, exports the descriptive statistics of the original and the
 completed series and writes a report document with a graph and a table for
 every variable.
 
+{marker quick}{...}
+{title:Quick start}
+
+{pstd}
+Two panels have observations at times 1 and 3. Estimate the missing value
+at time 2 in each panel. Use {opt generate()} to keep the original series
+and {opt flag()} to identify the two estimates.
+
+        {cmd:. clear}
+        {cmd:. set obs 6}
+        {cmd:. generate byte id = ceil(_n / 3)}
+        {cmd:. generate byte t = mod(_n - 1, 3) + 1}
+        {cmd:. generate double y = 10 * id + t if t != 2}
+        {cmd:. xtmipolateu y, i(id) t(t) generate(c_) flag(f_)}
+        {cmd:. matrix list r(summary)}
+        {cmd:. list id t y c_y f_y, sepby(id)}
+        {cmd:. assert c_y == 10 * id + t}
+        {cmd:. assert f_y == (t == 2)}
+
+{pstd}
+The first panel gives 12 and the second 22. In {cmd:r(summary)}, {bf:N}
+is 6, {bf:missing} and {bf:filled} are both 2, {bf:remaining} is 0,
+{bf:share} is 1, and {bf:rc} is 0. See
+{help xtmipolateu##results:Stored results} for the panel counts.
+
 {marker options}{...}
 {title:Options}
 
@@ -123,14 +159,14 @@ specified, the data are one time series (as in version 1). With both
 omitted, the settings of {helpb tsset} are used.
 
 {phang}
-{opth t(varname)} names the time variable over which the values are inter-
-and extrapolated. It may be any numeric variable, e.g. a date or a year; the
-time points need not be equally spaced.
+{opth t(varname)} names the numeric time variable, e.g., a date or a year.
+The time points need not be equally spaced. Store {cmd:%tc} clock readings
+as {cmd:double} to retain millisecond resolution.
 
 {dlgtab:Interpolation}
 
 {phang}
-{it:mipolate_options} are passed to {helpb mipolate}. Only one method may be
+{it:mipolate_options} select the method of {helpb mipolate}. Only one may be
 specified; the default is {opt linear}. {opt epolate} adds extrapolation
 before the first and after the last nonmissing value of a panel for the
 methods that support it. The option {opt generate()} of {cmd:mipolate} is
@@ -221,6 +257,67 @@ those of {cmd:mipolate}, which stops with an error in panels with no or one
 missing value ({opt pchip}) or with one time point ({opt idw}).
 
 {pstd}
+For the following rules, use the distinct times in the selected sample
+of one panel. If several observations share a time, their nonmissing
+values are averaged for interpolation. An existing value is retained even
+when it differs from this mean. A missing time variable excludes the row;
+a missing response at a known time is a candidate for interpolation.
+
+{phang}
+{bf:Linear.} Let a and b be the closest observed times on either side of
+t. The estimate is y(a) + (t - a) [y(b) - y(a)] / (b - a). For example,
+at t = 2 between (1, 10) and (5, 30) this gives 15, not 20. The distances
+are measured in units of {opt t()}, not in rows.{p_end}
+
+{phang}
+{bf:Cubic.} The Lagrange polynomial passes through the two nearest
+observed points on each side. Without two on each side, the cubic step
+leaves the value missing.{p_end}
+
+{phang}
+{bf:Spline.} A natural cubic spline passes through the observed points
+and has zero second derivative at each end. In {cmd:mipolate} 1.2.0 the
+spline step requires more than one distinct time with a missing value.
+For a single interior gap, consider {opt linear} or {opt pchip}.{p_end}
+
+{phang}
+{bf:Pchip.} The piecewise cubic Hermite interpolant preserves the shape
+of monotone data between observations. It uses at least three observed
+times. The end polynomials extend beyond the observed range and can turn
+sharply there, even when the data are monotone.{p_end}
+
+{phang}
+{bf:Inverse distance weighting.} {opt idw2(#)} takes a weighted mean of
+all observed values in the panel. The weight at time s is proportional
+to 1 / |t - s|^p. The power p must be nonnegative; {opt idw} sets p = 2.
+At p = 0 each observed time has the same weight. An observed mean at
+the requested time takes precedence over weighting.{p_end}
+
+{phang}
+{bf:Forward and backward.} {opt forward} carries the last observed value
+forward. Leading gaps remain missing. {opt backward} carries the next
+observed value backward and leaves trailing gaps missing.{p_end}
+
+{phang}
+{bf:Nearest.} The nearest observed time supplies the value. At a midpoint
+the default is the mean of the two values. {cmd:ties(before)} and
+{cmd:ties(after)} select by time; {cmd:ties(min)} and {cmd:ties(max)}
+select by value. For 30, missing, 10 at equally spaced times, the default
+gives 20, {cmd:ties(before)} gives 30 and {cmd:ties(min)} gives 10.{p_end}
+
+{phang}
+{bf:Groupwise.} Use this method for a characteristic that is constant
+within a panel. Conflicting nonmissing values give r(498). To process
+other variables despite a conflict, specify {cmd:onerror(warn)} and
+check the last column of {cmd:r(summary)}.{p_end}
+
+{pstd}
+{opt epolate} extends the line through the first two consecutive completed
+values to the left and the last two to the right. With {opt spline}, this
+is a linear extension of the completed series. It does not evaluate the
+last cubic segment outside the observed interval.
+
+{pstd}
 The statistics of {opt export()} and of the report are computed with
 {helpb collapse} in every panel of the sample: {bf:N} counts the nonmissing
 values of the original series and {bf:N_hat} those of the completed series,
@@ -231,7 +328,7 @@ so {bf:N_hat} = {bf:N} + {bf:filled}.
 
 {pstd}
 Which method to choose is discussed in {helpb mipolate}. In short:
-{opt linear} and {opt pchip} never overshoot the observed values,
+{opt linear} and {opt pchip} preserve the range between neighboring points,
 {opt spline} and {opt cubic} give smooth curves that may overshoot,
 {opt forward}, {opt backward} and {opt nearest} carry observed values over,
 and {opt groupwise} fills a value only when all nonmissing values of the
@@ -244,13 +341,16 @@ those that the method cannot fill, e.g. before the first and after the last
 observed value without {opt epolate}, or in panels without any observed
 value.
 
+{marker ports}{...}
+{title:Other languages}
+
 {pstd}
-{bf:Other languages.} The same command is available for Python
+Version 2.0.2 is also available for Python
 ({browse "https://github.com/econcz/pypanelmipolate":pypanelmipolate}), R
 ({browse "https://github.com/econcz/rpanelmipolate":rpanelmipolate}) and
 Julia ({browse "https://github.com/econcz/PanelMipolate.jl":PanelMipolate.jl}),
-with the methods of {cmd:mipolate} written anew in each language. They give
-the same completed values, counts and statistics, e.g. for
+with the methods of {cmd:mipolate} written anew in each language.
+For example, the following calls correspond to
 {cmd:xtmipolateu calories, i(person) t(day) spline epolate}:
 {break}R: {cmd:r <- panelmipolate(d, "calories", c("person", "day"),}
 {cmd:method = "spline", epolate = TRUE)}
@@ -260,9 +360,26 @@ the same completed values, counts and statistics, e.g. for
 {cmd:method = "spline", epolate = true)}
 
 {pstd}
-They do not write reports, and they also complete the cases in which
-{cmd:mipolate} stops with an error ({opt cubic} with {opt epolate}) or fills
-an empty panel from another one ({opt nearest}).
+The ports return a completed copy, counts and statistics. Use
+{opt generate()} in Stata to keep the original series. Only the Stata
+command writes reports. With {opt cubic} and {opt epolate}, the ports can
+return a result when {cmd:mipolate} 1.2.0 fails with r(110). For
+{opt nearest}, a panel with no observations stays empty in the reference
+tests. Neither {opt pchip} nor {opt idw} requires a workaround in
+{cmd:xtmipolateu} 2.0.2.
+
+{pstd}
+For comparable panel tables, use the same type of identifier. Stata
+orders the empty string first and numeric missing values last. The ports
+distinguish a missing text identifier from the empty string and place
+missing identifiers last. Compare labeled numeric identifiers with their
+codes, not their displayed labels.
+
+{pstd}
+Stata clock readings have no time zone. The Python and R panel functions
+use local clock readings; Julia's DateTime also has no zone. Convert all
+times to UTC first to measure elapsed time across daylight saving time
+changes. Two occurrences of the same local time otherwise coincide.
 
 {marker examples}{...}
 {title:Examples}
@@ -302,7 +419,7 @@ marking the filled values.
 Example 3: the statistics of the original and the completed series.
 
         {cmd:. restore, preserve}
-        {cmd:. xtmipolateu calories, nearest export(delimited out.csv, replace)}
+        {cmd:. xtmipolateu calories, n export(delimited using out.csv, replace)}
 
 {pstd}
 Example 4: a Word report.
@@ -359,6 +476,30 @@ Example 10: replay the last results.
 
         {cmd:. xtmipolateu}
 
+        {cmd:. restore}
+
+{pstd}
+Example 11: a midpoint on the local clock in Prague on March 29, 2020.
+The three clock readings are 00:30, 03:30 and 06:30. The default rule
+averages 10 and 30. The later value is selected with {cmd:ties(after)}.
+
+        {cmd:. clear}
+        {cmd:. set obs 3}
+        {cmd:. generate double t = tc(29mar2020 00:30:00) + (_n-1)*10800000}
+        {cmd:. format t %tc}
+        {cmd:. generate y = 10 * _n if _n != 2}
+        {cmd:. xtmipolateu y, t(t) nearest generate(c_)}
+        {cmd:. xtmipolateu y, t(t) nearest ties(after) generate(a_)}
+        {cmd:. assert c_y[2] == 20 & a_y[2] == 30}
+
+{pstd}
+Example 12: express time as an offset from the first observation. For
+second or millisecond data this reduces loss of precision in extrapolation.
+
+        {cmd:. generate double seconds = (t - t[1]) / 1000}
+        {cmd:. xtmipolateu y, t(seconds) linear epolate generate(l_)}
+        {cmd:. assert l_y[2] == 20}
+
 {marker results}{...}
 {title:Stored results}
 
@@ -406,6 +547,14 @@ the data.{p_end}
 {c -} {it:variable ... already defined} (r(110)): a variable of
 {opt generate()} or {opt flag()} exists.{p_end}
 {phang}
+{c -} {it:mipolate failed with r(110)} with {cmd:cubic epolate}: the
+dependency can reuse a temporary name. Try {cmd:linear epolate} if a
+linear fit is suitable, or omit extrapolation.{p_end}
+{phang}
+{c -} {it:no observations} (r(2000)): check {it:if}, {it:in} and
+missing times. An empty sample differs from a nonempty panel in which
+every response is missing.{p_end}
+{phang}
 {c -} {it:varname: mipolate failed} (any code): an invalid
 {it:mipolate_option}, e.g. two methods or {opt ties()} without
 {opt nearest}; use {opt onerror(warn)} to continue.{p_end}
@@ -417,6 +566,15 @@ the data.{p_end}
 {title:Limitations}
 
 {phang}
+{c -} {bf:Precision.} With closely spaced observations on a large
+absolute clock axis, {cmd:spline epolate} may lose significant digits at
+the endpoints. Subtract a nearby origin in double precision before
+estimating. See {help xtmipolateu##examples:Example 12}.{p_end}
+{phang}
+{c -} {bf:Storage.} Generated copies start with the original storage
+type. To retain double precision in either the original or the copy,
+use {cmd:recast double} before interpolation.{p_end}
+{phang}
 {c -} {bf:Repeated time values.} {cmd:mipolate} averages the values of a
 panel at the same time point; in panel data, each time point should appear
 once per panel.{p_end}
@@ -425,6 +583,13 @@ once per panel.{p_end}
 panel; with many panels, use {it:if} or several calls.{p_end}
 
 {marker whatsnew}{...}
+{title:What's new in version 2.0.2}
+
+{pstd}
+The help now explains the nine methods, clock times, panel ordering and
+precision at short intervals. The certification file checks midpoints,
+empty panels and missing times. The interpolation rules are unchanged.
+
 {title:What's new in version 2.0.0}
 
 {p 8 10 2}
@@ -452,7 +617,7 @@ no longer required;{p_end}
 have no or one missing value or one time point;{p_end}
 {p 8 10 2}
 - versions for Python ({bf:pypanelmipolate}), R ({bf:rpanelmipolate}) and
-Julia ({bf:PanelMipolate.jl}) with the same results.{p_end}
+Julia ({bf:PanelMipolate.jl}).{p_end}
 
 {title:Author}
 
@@ -464,7 +629,8 @@ Julia ({bf:PanelMipolate.jl}) with the same results.{p_end}
 
 {pstd}
 Version 2.0.0 was prepared with the assistance of Claude (Anthropic), an AI
-assistant.
+assistant. OpenAI's ChatGPT assisted with the tests and documentation
+for version 2.0.2.
 
 {pstd}
     Thanks for citing this software and my works on the topic:
